@@ -301,6 +301,96 @@ print("Данные сохранены в it_vacancies_preprocessed.parquet")
 
 print(df_embeddings.shape)
 
+!pip install gensim -q
+
+import gensim
+from gensim.models import Word2Vec
+import numpy as np
+
+print("Лемматизируем текст для Word2Vec...")
+data['combined_text_lemma'] = data['combined_text'].apply(lemmatize)
+
+sentences = [text.split() for text in data['combined_text_lemma']]
+
+w2v_model = Word2Vec(
+    sentences,
+    vector_size=200,
+    window=5,
+    min_count=3,
+    workers=4,
+    sg=1,
+    epochs=10,
+    seed=42
+)
+
+def document_vector(tokens, model, vector_size):
+    valid_tokens = [word for word in tokens if word in model.wv.key_to_index]
+    if not valid_tokens:
+        return np.zeros(vector_size)
+    return np.mean(model.wv[valid_tokens], axis=0)
+
+print("Генерируем Word2Vec-эмбеддинги...")
+w2v_embeddings = np.vstack([
+    document_vector(tokens, w2v_model, w2v_model.vector_size)
+    for tokens in sentences
+])
+
+w2v_cols = [f'w2v_emb_{i}' for i in range(w2v_embeddings.shape[1])]
+df_w2v = pd.DataFrame(w2v_embeddings, columns=w2v_cols, index=data.index)
+
+df_w2v.to_parquet('word2vec_embeddings.parquet')
+print(f"Word2Vec эмбеддинги сохранены. Размерность: {w2v_embeddings.shape}")
+
+from sentence_transformers import SentenceTransformer
+
+model_turbo = SentenceTransformer('sergeyzh/rubert-tiny-turbo')
+emb_turbo = model_turbo.encode(
+    data['combined_text'].tolist(),
+    batch_size=64,
+    show_progress_bar=True,
+    convert_to_numpy=True
+)
+df_turbo = pd.DataFrame(
+    emb_turbo,
+    columns=[f'turbo_{i}' for i in range(emb_turbo.shape[1])],
+    index=data.index
+)
+df_turbo.to_parquet('rubert_tiny_turbo_emb.parquet')
+
+df_turbo.shape
+
+model_frida = SentenceTransformer('sergeyzh/rubert-mini-frida')
+emb_frida = model_frida.encode(
+    data['combined_text'].tolist(),
+    batch_size=32,
+    show_progress_bar=True,
+    convert_to_numpy=True
+)
+df_frida = pd.DataFrame(
+    emb_frida,
+    columns=[f'frida_{i}' for i in range(emb_frida.shape[1])],
+    index=data.index
+)
+df_frida.to_parquet('rubert_mini_frida_emb.parquet')
+
+df_frida.shape
+
+model_modern = SentenceTransformer('insuperabile/rumodernbert-solyanka')
+emb_modern = model_modern.encode(
+    data['combined_text'].tolist(),
+    batch_size=32,
+    show_progress_bar=True,
+    convert_to_numpy=True
+)
+df_modern = pd.DataFrame(
+    emb_modern,
+    columns=[f'modern_{i}' for i in range(emb_modern.shape[1])],
+    index=data.index
+)
+df_modern.to_parquet('rumodernbert_emb.parquet')
+
+df_modern.shape
+
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
